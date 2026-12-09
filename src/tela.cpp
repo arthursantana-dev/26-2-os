@@ -70,20 +70,56 @@ void escreverClip(int y, int x, const std::string& s, int maxCols, Cor cor = NEN
     escrever(y, x, truncar(s, limite), cor, extra);
 }
 
-void caixa(int y, int x, int h, int w, Cor cor = CINZA) {
-    attr_t a = atributo(cor, A_NORMAL);
-    attron(a);
-    y += OY;
-    x += OX;
-    mvaddch(y, x, ACS_ULCORNER);
-    mvhline(y, x + 1, ACS_HLINE, w - 2);
-    mvaddch(y, x + w - 1, ACS_URCORNER);
-    mvvline(y + 1, x, ACS_VLINE, h - 2);
-    mvvline(y + 1, x + w - 1, ACS_VLINE, h - 2);
-    mvaddch(y + h - 1, x, ACS_LLCORNER);
-    mvhline(y + h - 1, x + 1, ACS_HLINE, w - 2);
-    mvaddch(y + h - 1, x + w - 1, ACS_LRCORNER);
-    attroff(a);
+std::string repetir(const std::string& s, int n) {
+    std::string r;
+    for (int i = 0; i < n; ++i) r += s;
+    return r;
+}
+
+// Caixa com cantos arredondados.
+void caixa(int y, int x, int h, int w, Cor cor = CINZA, attr_t extra = A_NORMAL) {
+    const std::string traco = repetir("─", w - 2);
+    escrever(y, x, "╭" + traco + "╮", cor, extra);
+    for (int i = 1; i < h - 1; ++i) {
+        escrever(y + i, x, "│", cor, extra);
+        escrever(y + i, x + w - 1, "│", cor, extra);
+    }
+    escrever(y + h - 1, x, "╰" + traco + "╯", cor, extra);
+}
+
+// Título de seção seguido de um traço até completar a largura `w`.
+void secao(int y, int x, int w, const std::string& titulo, Cor cor = AMARELO) {
+    escrever(y, x, titulo, cor, A_BOLD);
+    int resto = w - largura(titulo) - 1;
+    if (resto > 0) escrever(y, x + largura(titulo) + 1, repetir("─", resto), CINZA);
+}
+
+// Linha horizontal fina.
+void traco(int y, int x, int w, Cor cor = CINZA) { escrever(y, x, repetir("─", w), cor); }
+
+// Tecla em destaque (fundo claro) seguida da descrição. Avança `x`.
+void tecla(int y, int& x, const std::string& k, const std::string& desc) {
+    escrever(y, x, " " + k + " ", CINZA, A_REVERSE | A_BOLD);
+    x += largura(k) + 2;
+    escrever(y, x + 1, desc, CINZA);
+    x += 1 + largura(desc) + 2;
+}
+
+Cor corDoNivel(double frac) { return frac > 0.5 ? VERDE : frac > 0.25 ? AMARELO : VERMELHO; }
+
+// Barra de reputação: 10 quadradinhos, cor conforme o nível.
+void barraReputacao(int y, int x, int rep) {
+    double frac = std::clamp(rep / static_cast<double>(cfg::REPUTACAO_MAX), 0.0, 1.0);
+    int cheios = static_cast<int>(std::ceil(frac * 10.0));
+    Cor cor = corDoNivel(frac);
+    for (int k = 0; k < 10; ++k) escrever(y, x + k, k < cheios ? "■" : "□", k < cheios ? cor : CINZA);
+}
+
+// Faixa de título no topo (fundo amarelo).
+void faixaTitulo(const std::string& esq, const std::string& dir) {
+    escrever(0, 0, std::string(W, ' '), AMARELO, A_REVERSE);
+    escrever(0, 1, esq, AMARELO, A_REVERSE | A_BOLD);
+    direita(0, W - 1, dir, AMARELO, A_REVERSE | A_BOLD);
 }
 
 // Centraliza a área de 80x24 no terminal. Devolve false se não couber.
@@ -168,11 +204,11 @@ void desenharPainel(const Quadro& q) {
     const Estado& e = q.estado;
 
     // Cabeçalho dos semáforos + contadores
-    escrever(3, 1, "SEMÁFOROS", AMARELO, A_BOLD);
-    direita(3, 79,
-            "esperando: " + std::to_string(e.esperando) + " · desistiram: " +
-                std::to_string(e.desistiram) + " · threads: " + std::to_string(q.threadsVivas),
-            CINZA);
+    const std::string contadores = "esperando: " + std::to_string(e.esperando) +
+                                   " · desistiram: " + std::to_string(e.desistiram) +
+                                   " · threads: " + std::to_string(q.threadsVivas);
+    secao(3, 1, 77 - largura(contadores), "SEMÁFOROS");
+    direita(3, 79, contadores, CINZA);
 
     if (q.semaforos.size() >= 3) {
         desenharSemaforoLinha(4, q.semaforos[0], "clientes esperando na fila");
@@ -188,8 +224,8 @@ void desenharPainel(const Quadro& q) {
 
     // Lista resumida de threads (o painel inteiro ocupa linhas 3..19 = 17 linhas no máximo)
     ++y;  // linha em branco separando semáforos e threads
-    escrever(y, 1, "THREADS · BARBEIROS E FIXAS", AMARELO, A_BOLD);
-    escrever(y, 40, "CLIENTES (" + std::to_string(e.clientesInfo.size()) + ")", AMARELO, A_BOLD);
+    secao(y, 1, 37, "THREADS · BARBEIROS E FIXAS");
+    secao(y, 40, 39, "CLIENTES (" + std::to_string(e.clientesInfo.size()) + ")");
 
     const int yBase = y + 1;
     const int maxLinhas = std::max(0, 19 - yBase + 1);
@@ -270,9 +306,15 @@ void desenharPainel(const Quadro& q) {
         }
     }
 
-    escrever(22, 1, "[A][S][D] cortar · [C] contratar R$ 150 · [Tab] painel · [Q] encerrar", CINZA);
-    escrever(23, 1, "azul: no down · vermelho: semáforo em 0 com fila · [Tab] voltar ao jogo",
-             CINZA);
+    int xt = 1;
+    tecla(22, xt, "A S D", "cortar");
+    tecla(22, xt, "C", "contratar R$ 150");
+    tecla(22, xt, "Tab", "voltar ao jogo");
+    tecla(22, xt, "Q", "encerrar");
+    escrever(23, 1, "azul", AZUL, A_BOLD);
+    escrever(23, 6, "no down ·", CINZA);
+    escrever(23, 16, "vermelho", VERMELHO, A_BOLD);
+    escrever(23, 25, "semáforo em 0 com fila", CINZA);
 }
 
 }  // namespace
@@ -313,22 +355,50 @@ int Tela::esperarTecla() {
 }
 
 // ---------------------------------------------------------------------------
+namespace {
+// Poste de barbearia: faixas vermelha, branca e azul em diagonal.
+void poste(int y, int x, int altura) {
+    escrever(y, x, "▄▄▄", CINZA, A_BOLD);
+    const Cor cores[3] = {VERMELHO, NENHUMA, AZUL};
+    for (int i = 0; i < altura; ++i)
+        for (int j = 0; j < 3; ++j) escrever(y + 1 + i, x + j, "█", cores[(i + j) % 3]);
+    escrever(y + 1 + altura, x, "▀▀▀", CINZA, A_BOLD);
+}
+}  // namespace
+
 int Tela::menu(bool demo) {
     while (true) {
         if (prepararQuadro()) {
-            centro(5, "BARBEARIA DO SONO", AMARELO, A_BOLD);
-            centro(7, "corte rápido, não deixe a fila ir embora");
-            for (int k = 0; k < 3; ++k) caixa(9, 29 + k * 8, 3, 6);
-            escrever(9, 54, "zZ", AZUL, A_BOLD);
-            centro(14, "[Enter] jogar", VERDE, A_BOLD);
-            centro(16, std::string("[M] manual · [D] modo demonstração: ") +
-                           (demo ? "LIGADO" : "desligado") + " · [Q] sair",
-                   CINZA);
+            caixa(1, 6, 22, 68, AMARELO);
+            poste(3, 11, 7);
+            poste(3, 66, 7);
+            centro(4, "╺━━━━━━━━━━━━━━━━━━━━━━━━━╸", AMARELO);
+            centro(5, "  BARBEARIA DO SONO  ", AMARELO, A_REVERSE | A_BOLD);
+            centro(6, "╺━━━━━━━━━━━━━━━━━━━━━━━━━╸", AMARELO);
+            centro(9, "corte rápido, não deixe a fila ir embora", NENHUMA, A_ITALIC);
+            for (int k = 0; k < 3; ++k) {
+                caixa(11, 29 + k * 8, 3, 6);
+                escrever(12, 31 + k * 8, "··", CINZA);
+            }
+            escrever(11, 54, "zZ", AZUL, A_BOLD);
+            escrever(10, 56, "z", AZUL);
+            centro(15, " [Enter] jogar ", VERDE, A_REVERSE | A_BOLD);
+            {
+                const std::string modo = demo ? "LIGADO" : "desligado";
+                const std::string linha =
+                    "[M] manual · [D] modo demonstração: " + modo + " · [Q] sair";
+                int x0 = (W - largura(linha)) / 2;
+                escrever(17, x0, "[M] manual · [D] modo demonstração: ", CINZA);
+                int xm = x0 + largura("[M] manual · [D] modo demonstração: ");
+                escrever(17, xm, modo, demo ? VERMELHO : CINZA, demo ? A_BOLD : A_NORMAL);
+                escrever(17, xm + largura(modo), " · [Q] sair", CINZA);
+            }
             if (demo)
                 centro(18, "modo demonstração: o mutex das cadeiras fica dividido em dois",
                        VERMELHO);
-            centro(21, "Nenhuma thread de jogo existe ainda. Só a principal,", CINZA);
-            centro(22, "que desenha o menu e espera uma tecla.", CINZA);
+            traco(19, 12, 56);
+            centro(20, "Nenhuma thread de jogo existe ainda. Só a principal,", CINZA);
+            centro(21, "que desenha o menu e espera uma tecla.", CINZA);
             refresh();
         }
         int c = esperarTecla();
@@ -366,9 +436,25 @@ void Tela::manual() {
     };
     while (true) {
         if (prepararQuadro()) {
-            for (int i = 0; i < static_cast<int>(linhas.size()); ++i)
-                escrever(i, 2, linhas[i].first, linhas[i].second,
-                         linhas[i].second == AMARELO ? A_BOLD : A_NORMAL);
+            std::string secaoAtual;
+            for (int i = 0; i < static_cast<int>(linhas.size()); ++i) {
+                const auto& [texto, cor] = linhas[i];
+                if (i == 0) {
+                    faixaTitulo(texto, "");
+                } else if (cor == AMARELO) {
+                    secaoAtual = texto;
+                    secao(i, 2, 76, texto);
+                } else if (cor == NENHUMA && texto.rfind("  ", 0) == 0 &&
+                           (secaoAtual == "CONTROLES" || secaoAtual == "SEMÁFOROS")) {
+                    // Coluna da tecla / do semáforo em destaque, descrição normal.
+                    const int corte = secaoAtual == "CONTROLES" ? 12 : 16;
+                    const std::string ini = truncar(texto, corte);
+                    escrever(i, 2, ini, AMARELO, A_BOLD);
+                    escrever(i, 2 + largura(ini), texto.substr(ini.size()));
+                } else {
+                    escrever(i, 2, texto, cor);
+                }
+            }
             refresh();
         }
         if (esperarTecla() != KEY_RESIZE) return;
@@ -381,20 +467,26 @@ void Tela::desenharDia(const Quadro& q) {
     if (!prepararQuadro()) return;
     const Estado& e = q.estado;
 
-    // Cabeçalho
-    escrever(0, 1, q.painel ? "BARBEARIA DO SONO · POR DENTRO" : "BARBEARIA DO SONO", AMARELO,
-             A_BOLD);
-    direita(0, 79,
-            "caixa R$ " + std::to_string(e.prog.caixa) + " · dia " + std::to_string(e.prog.dia) +
-                " · reputação " + std::to_string(e.prog.reputacao));
-    if (e.demo) escrever(1, 1, "MODO DEMONSTRAÇÃO: mutex dividido", VERMELHO, A_BOLD);
-    if (e.portaAberta)
-        direita(1, 79, "porta fecha em " + mmss(e.segundosRestantes), CINZA);
-    else
-        direita(1, 79, "porta fechada: atendendo quem ficou", VERMELHO);
-    attron(atributo(CINZA, A_NORMAL));
-    mvhline(OY + 2, OX, ACS_HLINE, W);
-    attroff(atributo(CINZA, A_NORMAL));
+    // Cabeçalho: faixa amarela com título e dia; abaixo, caixa, reputação e porta.
+    const std::string titulo = q.painel ? "BARBEARIA DO SONO · POR DENTRO" : "BARBEARIA DO SONO";
+    faixaTitulo(titulo, "DIA " + std::to_string(e.prog.dia));
+    if (e.demo)
+        escrever(0, 3 + largura(titulo), " MODO DEMONSTRAÇÃO: mutex dividido ", VERMELHO,
+                 A_REVERSE | A_BOLD);
+
+    escrever(1, 1, "caixa", CINZA);
+    escrever(1, 7, "R$ " + std::to_string(e.prog.caixa), VERDE, A_BOLD);
+    escrever(1, 18, "reputação", CINZA);
+    barraReputacao(1, 28, e.prog.reputacao);
+    escrever(1, 39, std::to_string(e.prog.reputacao), NENHUMA, A_BOLD);
+    if (e.portaAberta) {
+        std::string t = mmss(e.segundosRestantes);
+        direita(1, 79, t, e.segundosRestantes <= 10 ? AMARELO : NENHUMA, A_BOLD);
+        direita(1, 79 - largura(t) - 1, "porta fecha em", CINZA);
+    } else {
+        direita(1, 79, "porta fechada: atendendo quem ficou", VERMELHO, A_BOLD);
+    }
+    traco(2, 0, W);
 
     if (q.painel) {
         desenharPainel(q);
@@ -409,7 +501,7 @@ void Tela::desenharDia(const Quadro& q) {
                     if (k < eu.acertos)
                         escrever(20, x, t, VERDE, A_REVERSE | A_BOLD);
                     else if (k == eu.acertos)
-                        escrever(20, x, t, NENHUMA, A_BOLD | A_UNDERLINE);
+                        escrever(20, x, t, AMARELO, A_BOLD | A_UNDERLINE);
                     else
                         escrever(20, x, t, CINZA);
                 }
@@ -421,39 +513,56 @@ void Tela::desenharDia(const Quadro& q) {
     }
 
     // Porta e quem está saindo
-    escrever(3, 1, "porta", CINZA);
-    caixa(4, 1, 7, 5, e.portaAberta ? CINZA : VERMELHO);
+    secao(3, 1, 28, "PORTA");
+    {
+        Cor corPorta = e.portaAberta ? CINZA : VERMELHO;
+        caixa(4, 1, 7, 5, corPorta);
+        if (e.portaAberta) {
+            escrever(7, 4, "•", CINZA, A_BOLD);  // maçaneta
+        } else {
+            for (int yy = 5; yy <= 9; ++yy) escrever(yy, 2, "▒▒▒", VERMELHO);
+        }
+    }
     int y = 4;
     for (auto it = e.saidas.rbegin(); it != e.saidas.rend() && y <= 9; ++it, ++y) {
-        if (it->desistiu)
-            escrever(y, 8, "← " + id2(it->cliente) + " desistiu", AMARELO, A_BOLD);
-        else if (it->irritado)
-            escrever(y, 8, "← " + id2(it->cliente) + " sem cadeira", VERMELHO, A_BOLD);
-        else
-            escrever(y, 8, "← " + id2(it->cliente) + " corte novo", VERDE);
+        Cor cor = it->desistiu ? AMARELO : it->irritado ? VERMELHO : VERDE;
+        std::string txt = it->desistiu ? "desistiu" : it->irritado ? "sem cadeira" : "corte novo";
+        escrever(y, 8, "←", cor, A_BOLD);
+        escrever(y, 10, id2(it->cliente), cor, A_BOLD);
+        escrever(y, 13, txt, cor);
     }
 
     // Cadeiras dos barbeiros
-    escrever(3, 32, "CADEIRAS DE BARBEIRO", CINZA);
+    secao(3, 32, 47, "CADEIRAS DE BARBEIRO");
     for (int i = 0; i < static_cast<int>(e.barbeiros.size()); ++i) {
         const Barbeiro& b = e.barbeiros[i];
         const int x = 32 + i * 12;
         escrever(4, x, b.jogador ? "VOCÊ" : "BARBEIRO " + std::to_string(i + 1),
                  b.jogador ? AMARELO : ROXO, A_BOLD);
-        caixa(5, x, 3, 10, b.jogador ? AMARELO : CINZA);
+        Cor corEstado = NENHUMA;
+        std::string rotulo;
         switch (b.estado) {
             case EstadoBarbeiro::Dormindo:
-                escrever(6, x + 3, "zZz", AZUL, A_BOLD);
-                escrever(8, x, "dormindo", AZUL);
+                corEstado = AZUL;
+                rotulo = "dormindo";
                 break;
             case EstadoBarbeiro::Chamando:
-                escrever(8, x, "chamando", AMARELO);
+                corEstado = AMARELO;
+                rotulo = "chamando";
                 break;
             case EstadoBarbeiro::Cortando:
-                escrever(8, x, "cortando", VERDE);
+                corEstado = VERDE;
+                rotulo = "cortando";
                 break;
         }
+        caixa(5, x, 3, 10, b.estado == EstadoBarbeiro::Dormindo ? (b.jogador ? AMARELO : CINZA)
+                                                                 : corEstado);
+        if (b.estado == EstadoBarbeiro::Dormindo) escrever(6, x + 3, "zZz", AZUL, A_BOLD);
+        if (b.estado == EstadoBarbeiro::Chamando && b.cliente < 0)
+            escrever(6, x + 3, "...", AMARELO, A_BOLD);
         if (b.cliente >= 0) escrever(6, x + 3, "(" + id2(b.cliente) + ")", VERDE, A_BOLD);
+        escrever(8, x, "●", corEstado);
+        escrever(8, x + 2, rotulo, corEstado, A_BOLD);
 
         if (b.estado == EstadoBarbeiro::Cortando) {
             if (b.jogador && !b.sequencia.empty()) {
@@ -462,28 +571,28 @@ void Tela::desenharDia(const Quadro& q) {
                     if (k < b.acertos)
                         escrever(9, x + 2 * k, t, VERDE, A_REVERSE | A_BOLD);
                     else if (k == b.acertos)
-                        escrever(9, x + 2 * k, t, NENHUMA, A_BOLD | A_UNDERLINE);
+                        escrever(9, x + 2 * k, t, AMARELO, A_BOLD | A_UNDERLINE);
                     else
                         escrever(9, x + 2 * k, t, CINZA);
                 }
                 if (b.errou) escrever(10, x, "errou!", VERMELHO, A_BOLD);
             } else if (!b.jogador) {
                 int cheio = static_cast<int>(b.progresso * 10 + 0.5);
-                std::string barra;
-                for (int k = 0; k < 10; ++k) barra += k < cheio ? "■" : "□";
-                escrever(9, x, barra, ROXO);
+                for (int k = 0; k < 10; ++k)
+                    escrever(9, x + k, k < cheio ? "■" : "□", k < cheio ? ROXO : CINZA);
             }
         }
     }
 
     // Cadeiras de espera
-    escrever(12, 1, "CADEIRAS DE ESPERA", CINZA);
+    secao(12, 1, 44, "CADEIRAS DE ESPERA");
     const double totalPac = std::chrono::duration<double>(q.paciencia).count();
     for (int k = 0; k < static_cast<int>(e.cadeiras.size()); ++k) {
         const auto& c = e.cadeiras[k].clientes;
         const int x = 1 + k * 7;
         Cor cor = c.size() > 1 ? VERMELHO : c.size() == 1 ? VERDE : CINZA;
-        caixa(13, x, 3, 6, cor);
+        caixa(13, x, 3, 6, cor, c.empty() ? A_NORMAL : A_BOLD);
+        if (c.empty()) escrever(14, x + 2, "··", CINZA);
         if (c.size() == 1) escrever(14, x + 2, id2(c[0]), VERDE, A_BOLD);
         if (c.size() > 1) escrever(14, x + 1, std::to_string(c.size()) + " !!", VERMELHO, A_BOLD);
         if (!c.empty()) {
@@ -497,7 +606,7 @@ void Tela::desenharDia(const Quadro& q) {
                 double rem = std::chrono::duration<double>(alvo->prazoFim - q.agora).count();
                 double frac = totalPac > 0.0 ? std::clamp(rem / totalPac, 0.0, 1.0) : 0.0;
                 int cheios = std::clamp(static_cast<int>(std::ceil(frac * 4.0)), 0, 4);
-                Cor corBar = frac > 0.5 ? VERDE : frac > 0.25 ? AMARELO : VERMELHO;
+                Cor corBar = corDoNivel(frac);
                 for (int j = 0; j < 4; ++j)
                     escrever(16, x + 1 + j, j < cheios ? "■" : "□", j < cheios ? corBar : CINZA);
             }
@@ -505,31 +614,37 @@ void Tela::desenharDia(const Quadro& q) {
     }
 
     // Números do dia
-    escrever(12, 50, "atendidos", CINZA);
-    direita(12, 79, std::to_string(e.atendidos));
-    escrever(13, 50, "foram embora", CINZA);
-    direita(13, 79, std::to_string(e.foramEmbora), e.foramEmbora ? VERMELHO : NENHUMA);
-    escrever(14, 50, "desistiram", CINZA);
-    direita(14, 79, std::to_string(e.desistiram), e.desistiram ? VERMELHO : NENHUMA);
-    escrever(15, 50, "tempo dormindo", CINZA);
-    direita(15, 79, mmss(e.segundosDormindo));
-    escrever(16, 50, "threads vivas", CINZA);
-    direita(16, 79, std::to_string(q.threadsVivas));
+    secao(12, 50, 29, "HOJE");
     if (e.demo) {
-        escrever(17, 50, "sobreposições", VERMELHO);
-        direita(17, 79, std::to_string(e.sobreposicoes), VERMELHO, A_BOLD);
+        const std::string n = std::to_string(e.sobreposicoes);
+        escrever(12, 79 - largura(n) - 15, " sobreposições", VERMELHO);
+        direita(12, 79, " " + n, VERMELHO, A_BOLD);
     }
+    auto numero = [&](int yy, const std::string& rotulo, const std::string& valor, Cor cor) {
+        escrever(yy, 50, rotulo, CINZA);
+        direita(yy, 79, valor, cor, A_BOLD);
+    };
+    numero(13, "atendidos", std::to_string(e.atendidos), e.atendidos ? VERDE : NENHUMA);
+    numero(14, "foram embora", std::to_string(e.foramEmbora), e.foramEmbora ? VERMELHO : NENHUMA);
+    numero(15, "desistiram", std::to_string(e.desistiram), e.desistiram ? AMARELO : NENHUMA);
+    numero(16, "tempo dormindo", mmss(e.segundosDormindo), AZUL);
+    numero(17, "threads vivas", std::to_string(q.threadsVivas), ROXO);
 
     // O que as threads estão fazendo
-    escrever(17, 1, "O QUE AS THREADS ESTÃO FAZENDO", CINZA);
+    secao(17, 1, 46, "O QUE AS THREADS ESTÃO FAZENDO");
     int linha = 18;
     for (int i = 0; i < static_cast<int>(e.log.size()); ++i, ++linha) {
         bool ultima = i + 1 == static_cast<int>(e.log.size());
-        escrever(linha, 2, e.log[i], ultima ? NENHUMA : CINZA, ultima ? A_BOLD : A_NORMAL);
+        if (ultima) escrever(linha, 1, "›", AMARELO, A_BOLD);
+        escreverClip(linha, 3, e.log[i], 76, ultima ? NENHUMA : CINZA, ultima ? A_BOLD : A_NORMAL);
     }
 
     // Controles e faixa dos semáforos
-    escrever(22, 1, "[A][S][D] cortar · [C] contratar R$ 150 · [Tab] painel · [Q] encerrar", CINZA);
+    int xt = 1;
+    tecla(22, xt, "A S D", "cortar");
+    tecla(22, xt, "C", "contratar R$ 150");
+    tecla(22, xt, "Tab", "painel");
+    tecla(22, xt, "Q", "encerrar");
     int x = 1;
     for (const auto& s : q.semaforos) {
         bool preso = s.valor <= 0 && s.bloqueados > 0;
@@ -557,7 +672,7 @@ int Tela::fimDoDia(const ResultadoDia& r) {
         if (prepararQuadro()) {
             const Progresso& p = r.prog;
             caixa(1, 16, 21, 48, AMARELO);
-            centro(3, "FIM DO DIA " + std::to_string(p.dia), AMARELO, A_BOLD);
+            centro(3, " FIM DO DIA " + std::to_string(p.dia) + " ", AMARELO, A_REVERSE | A_BOLD);
 
             int y = 5;
             auto linha = [&](const std::string& rotulo, const std::string& valor, Cor cor) {
@@ -565,32 +680,42 @@ int Tela::fimDoDia(const ResultadoDia& r) {
                 direita(y, 60, valor, cor, A_BOLD);
                 ++y;
             };
-            linha("Caixa", "R$ " + std::to_string(p.caixa), NENHUMA);
+            linha("Caixa", "R$ " + std::to_string(p.caixa), VERDE);
             linha("Clientes atendidos", std::to_string(r.atendidos), VERDE);
             linha("Foram embora", std::to_string(r.foramEmbora), r.foramEmbora ? VERMELHO : NENHUMA);
-            linha("Desistiram", std::to_string(r.desistiram), r.desistiram ? VERMELHO : NENHUMA);
+            linha("Desistiram", std::to_string(r.desistiram), r.desistiram ? AMARELO : NENHUMA);
             linha("Tempo dormindo", mmss(r.segundosDormindo), AZUL);
-            linha("Reputação", std::to_string(p.reputacao), NENHUMA);
+            {
+                const std::string v = std::to_string(p.reputacao);
+                escrever(y, 20, "Reputação", CINZA);
+                direita(y, 60, v, NENHUMA, A_BOLD);
+                barraReputacao(y, 60 - largura(v) - 11, p.reputacao);
+                ++y;
+            }
             if (r.sobreposicoes > 0)
                 linha("Clientes sentados em cima de outro", std::to_string(r.sobreposicoes), VERMELHO);
 
             y = 13;
-            escrever(y++, 20, "LOJA", AMARELO, A_BOLD);
+            secao(y++, 20, 41, "LOJA");
             auto item = [&](const std::string& tecla, const std::string& nome, int custo, int tem,
                             int max) {
-                bool pode = p.caixa >= custo && tem < max;
-                escrever(y, 20, tecla + " " + nome, pode ? NENHUMA : CINZA);
-                direita(y, 60,
-                        "R$ " + std::to_string(custo) + "  (" + std::to_string(tem) + "/" +
-                            std::to_string(max) + ")",
-                        pode ? AMARELO : CINZA);
+                bool cheio = tem >= max;
+                bool pode = p.caixa >= custo && !cheio;
+                escrever(y, 20, tecla, pode ? AMARELO : CINZA, A_BOLD);
+                escrever(y, 20 + largura(tecla) + 1, nome, pode ? NENHUMA : CINZA);
+                std::string preco = cheio ? "máximo" : "R$ " + std::to_string(custo);
+                direita(y, 60, " (" + std::to_string(tem) + "/" + std::to_string(max) + ")", CINZA);
+                direita(y, 54, preco, pode ? VERDE : CINZA, pode ? A_BOLD : A_NORMAL);
                 ++y;
             };
             item("[1]", "cadeira de espera nova", cfg::CUSTO_CADEIRA, p.cadeiras, cfg::MAX_CADEIRAS);
             item("[2]", "contratar barbeiro", cfg::CUSTO_BARBEIRO, p.contratados,
                  cfg::MAX_CONTRATADOS);
 
-            centro(19, "[Enter] próximo dia · [Q] voltar ao menu", VERDE);
+            traco(18, 18, 44);
+            int xt = 21;
+            tecla(19, xt, "Enter", "próximo dia");
+            tecla(19, xt, "Q", "voltar ao menu");
             refresh();
         }
         int c = esperarTecla();
@@ -601,13 +726,14 @@ int Tela::fimDoDia(const ResultadoDia& r) {
 void Tela::derrota(const ResultadoDia& r) {
     while (true) {
         if (prepararQuadro()) {
-            caixa(4, 16, 14, 48, VERMELHO);
-            centro(6, "BARBEARIA FECHADA", VERMELHO, A_BOLD);
+            caixa(4, 16, 14, 48, VERMELHO, A_BOLD);
+            centro(6, " BARBEARIA FECHADA ", VERMELHO, A_REVERSE | A_BOLD);
             centro(8, "a reputação chegou a zero no dia " + std::to_string(r.prog.dia));
             centro(10, "caixa final: R$ " + std::to_string(r.prog.caixa));
             centro(11, "atendidos hoje: " + std::to_string(r.atendidos) +
                            " · foram embora: " + std::to_string(r.foramEmbora));
             centro(12, "desistiram: " + std::to_string(r.desistiram));
+            traco(14, 20, 40);
             centro(15, "[qualquer tecla] voltar ao menu", CINZA);
             refresh();
         }
